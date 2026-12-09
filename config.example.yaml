@@ -1,4 +1,4 @@
-# Example configuration. Copy to config.yaml and edit.
+﻿# Example configuration. Copy to config.yaml and edit.
 #
 # IMPORTANT: the prices and strengths below are PLACEHOLDERS so the router has something to work
 # with. Before you quote any cost figure:
@@ -25,27 +25,15 @@ providers:
     api_key_env: GEMINI_API_KEY
 
 models:
-  - id: groq/llama-3.1-8b-instant
-    provider: groq
-    name: llama-3.1-8b-instant
-    strength: 0.30
-    context_window: 131072
-    price_in: 0.05
-    price_out: 0.08
-  - id: groq/llama-3.3-70b-versatile
-    provider: groq
-    name: llama-3.3-70b-versatile
-    strength: 0.65
-    context_window: 131072
-    price_in: 0.60
-    price_out: 0.80
-  - id: groq/gpt-oss-120b
-    provider: groq
-    name: openai/gpt-oss-120b
-    strength: 0.80
-    context_window: 131072
-    price_in: 0.15
-    price_out: 0.60
+  # Model ids below were listed by each provider's /models endpoint for a free account on 2026-12-09.
+  # Lists differ per account and change often: re-check yours before relying on a name.
+  - id: openrouter/lfm-small
+    provider: openrouter
+    name: liquid/lfm-3-1.7b:free
+    strength: 0.15
+    context_window: 32000
+    price_in: 0.02
+    price_out: 0.04
   - id: gemini/flash-lite
     provider: gemini
     name: gemini-flash-lite-latest
@@ -53,6 +41,27 @@ models:
     context_window: 1000000
     price_in: 0.10
     price_out: 0.40
+  - id: groq/gpt-oss-20b
+    provider: groq
+    name: openai/gpt-oss-20b
+    strength: 0.55
+    context_window: 131072
+    price_in: 0.10
+    price_out: 0.50
+  - id: openrouter/gemma-31b
+    provider: openrouter
+    name: google/gemma-4-31b-it:free
+    strength: 0.60
+    context_window: 32000
+    price_in: 0.15
+    price_out: 0.45
+  - id: groq/gpt-oss-120b
+    provider: groq
+    name: openai/gpt-oss-120b
+    strength: 0.80
+    context_window: 131072
+    price_in: 0.15
+    price_out: 0.60
   - id: gemini/flash
     provider: gemini
     name: gemini-flash-latest
@@ -60,13 +69,6 @@ models:
     context_window: 1000000
     price_in: 0.30
     price_out: 2.50
-  - id: openrouter/free
-    provider: openrouter
-    name: openrouter/free
-    strength: 0.40
-    context_window: 32000   # conservative: the router behind this id picks different models
-    price_in: 0.10
-    price_out: 0.30
 
 memory:
   db_path: llmrouter.db

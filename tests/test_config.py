@@ -1,4 +1,4 @@
-from pathlib import Path
+﻿from pathlib import Path
 
 import pytest
 
@@ -23,7 +23,7 @@ def minimal(**overrides):
 
 def test_example_config_loads():
     cfg = load_config(ROOT / "config.example.yaml")
-    assert "groq/llama-3.1-8b-instant" in cfg.models
+    assert "groq/gpt-oss-20b" in cfg.models
     assert cfg.prices_verified is False  # placeholders must never be presented as verified
 
 

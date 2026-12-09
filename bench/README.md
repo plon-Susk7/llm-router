@@ -1,4 +1,4 @@
-# Benchmarks
+﻿# Benchmarks
 
 Three experiments, each with baselines. Only report numbers you measured, and keep the scripts
 and the seed with them.
@@ -31,7 +31,7 @@ its provider calls are fake.
 
 ```powershell
 python -m bench.run_routing --config config.yaml --n-per-level 10 --max-requests 40 --min-interval 3
-python -m bench.run_memory --config config.yaml --model groq/llama-3.1-8b-instant --style natural --convos 4 --max-requests 60
+python -m bench.run_memory --config config.yaml --model groq/gpt-oss-20b --style natural --convos 4 --max-requests 60
 ```
 
 - Every live response is cached in `bench/cache/responses.db`, keyed by model, messages and

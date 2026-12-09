@@ -1,7 +1,9 @@
-import json
+﻿import json
 
 import pytest
 from fastapi.testclient import TestClient
+
+from pathlib import Path
 
 from llmrouter.cli import load_dotenv, main
 from llmrouter.errors import ErrorKind
@@ -203,11 +205,15 @@ def test_load_dotenv_does_not_override_existing_variables(tmp_path, monkeypatch)
     monkeypatch.delenv("B_KEY")
 
 
-def test_cli_check_reports_missing_keys(monkeypatch, capsys):
+def test_cli_check_reports_missing_keys(monkeypatch, capsys, tmp_path):
+    monkeypatch.chdir(tmp_path)  # so a real .env in the project folder cannot leak keys into the test
+    config = str(ROOT / "config.example.yaml")
     for k in ("GROQ_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"):
         monkeypatch.delenv(k, raising=False)
-    code = main(["check", "--config", "config.example.yaml"])
+    code = main(["check", "--config", config])
     out = capsys.readouterr().out
     assert code == 1 and "missing GROQ_API_KEY" in out and "prices_verified is false" in out
     monkeypatch.setenv("GROQ_API_KEY", "x")
-    assert main(["check", "--config", "config.example.yaml"]) == 0
+    assert main(["check", "--config", config]) == 0
+
+ROOT = Path(__file__).resolve().parent.parent
