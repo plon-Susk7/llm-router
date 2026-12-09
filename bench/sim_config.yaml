@@ -1,0 +1,22 @@
+# Configuration for SIMULATED benchmark runs (mock providers, no network, no API keys).
+# Results from this file test the benchmark pipeline. They are not measurements of real models.
+# The skills below are invented for the simulation; strengths are set equal to them (a "calibrated" router).
+
+prices_verified: false      # placeholder prices, so every report says so
+log_db: ":memory:"
+
+providers:
+  sim:
+    type: mock
+    options:
+      mode: skill
+      seed: 11
+      skill: {small: 0.30, mid: 0.55, big: 0.85}
+
+models:
+  - {id: sim/small, provider: sim, name: small, strength: 0.30, context_window: 32000, price_in: 0.1, price_out: 0.2}
+  - {id: sim/mid,   provider: sim, name: mid,   strength: 0.55, context_window: 32000, price_in: 0.5, price_out: 1.0}
+  - {id: sim/big,   provider: sim, name: big,   strength: 0.85, context_window: 32000, price_in: 3.0, price_out: 6.0}
+
+memory: {db_path: ":memory:", max_prompt_tokens: 6000}
+router: {strategy: heuristic}
