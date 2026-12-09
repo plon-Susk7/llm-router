@@ -1,0 +1,88 @@
+# Example configuration. Copy to config.yaml and edit.
+#
+# IMPORTANT: the prices and strengths below are PLACEHOLDERS so the router has something to work
+# with. Before you quote any cost figure:
+#   1. Set price_in / price_out (USD per million tokens) from each provider's pricing page.
+#   2. Set prices_verified: true.
+#   3. Calibrate `strength` with the benchmark (bench/run_routing.py) instead of trusting the guesses.
+# Model ids change often: check each provider's current model list before relying on a name.
+
+prices_verified: false
+log_db: llmrouter.db
+
+providers:
+  groq:
+    type: openai_compat
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+  openrouter:
+    type: openai_compat
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+  gemini:
+    type: gemini
+    base_url: https://generativelanguage.googleapis.com/v1beta
+    api_key_env: GEMINI_API_KEY
+
+models:
+  - id: groq/llama-3.1-8b-instant
+    provider: groq
+    name: llama-3.1-8b-instant
+    strength: 0.30
+    context_window: 131072
+    price_in: 0.05
+    price_out: 0.08
+  - id: groq/llama-3.3-70b-versatile
+    provider: groq
+    name: llama-3.3-70b-versatile
+    strength: 0.65
+    context_window: 131072
+    price_in: 0.60
+    price_out: 0.80
+  - id: groq/gpt-oss-120b
+    provider: groq
+    name: openai/gpt-oss-120b
+    strength: 0.80
+    context_window: 131072
+    price_in: 0.15
+    price_out: 0.60
+  - id: gemini/flash-lite
+    provider: gemini
+    name: gemini-flash-lite-latest
+    strength: 0.45
+    context_window: 1000000
+    price_in: 0.10
+    price_out: 0.40
+  - id: gemini/flash
+    provider: gemini
+    name: gemini-flash-latest
+    strength: 0.75
+    context_window: 1000000
+    price_in: 0.30
+    price_out: 2.50
+  - id: openrouter/free
+    provider: openrouter
+    name: openrouter/free
+    strength: 0.40
+    context_window: 32000   # conservative: the router behind this id picks different models
+    price_in: 0.10
+    price_out: 0.30
+
+memory:
+  db_path: llmrouter.db
+  max_prompt_tokens: 6000
+  window_fraction: 0.5
+  retrieval_k: 4
+  summary_max_tokens: 400
+  summarizer: extractive     # "llm" uses the cheapest model to write the rolling summary
+
+failover:
+  failure_threshold: 3
+  cooldown_s: 30
+  max_attempts: 3
+  midstream: continue        # "continue": hand a half-finished answer to the next model; "error": fail the stream
+
+router:
+  strategy: heuristic        # heuristic | learned | cheapest | strongest | fixed
+  bias: 0.0                  # raise to send more traffic to stronger models
+  sticky: true
