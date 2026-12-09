@@ -50,16 +50,41 @@ def independent_answer(task: Task) -> str:
         steps = re.search(r"in order: (.+)\. What is", q).group(1).split(", then ")
         ops = {"reverse it": lambda s: s[::-1], "make it uppercase": str.upper,
                "remove every vowel": lambda s: re.sub(r"[aeiouAEIOU]", "", s),
-               "drop its first letter": lambda s: s[1:], "write it twice in a row": lambda s: s + s}
+               "drop its first letter": lambda s: s[1:], "write it twice in a row": lambda s: s + s,
+               "sort its letters alphabetically": lambda s: "".join(sorted(s)),
+               "replace every letter e with x": lambda s: s.replace("e", "x").replace("E", "X")}
         for s in steps:
             word = ops[s](word)
         return word
+    if task.kind == "compose5":
+        return independent_answer(Task(task.id, task.level, "compose", task.question, task.answer, 0.0))
+    if task.kind == "bigmul":
+        a, b = map(int, re.search(r"Compute (\d+) \* (\d+)\.", q).groups())
+        return str(a * b)
+    if task.kind == "modexp":
+        a, b, m = map(int, re.search(r"What is (\d+)\^(\d+) mod (\d+)\?", q).groups())
+        return str(pow(a, b, m))
+    if task.kind == "date_math":
+        import datetime as dt
+        n, d = re.search(r"it (\d+) days after (\d{4}-\d{2}-\d{2})\?", q).groups()
+        return (dt.date.fromisoformat(d) + dt.timedelta(days=int(n))).strftime("%A")
+    if task.kind == "logic6":
+        import itertools
+        clues = re.findall(r"(\w+) is taller than (\w+)\.", q)
+        names = sorted({n for pair in clues for n in pair})
+        assert len(names) == 6
+        fits = [p for p in itertools.permutations(names)
+                if all(p.index(a) < p.index(b) for a, b in clues)]
+        assert len(fits) == 1, "a logic puzzle must have exactly one solution"
+        rank = {"second": 2, "third": 3, "fourth": 4, "fifth": 5}[re.search(r"Who is the (\w+) tallest", q).group(1)]
+        return fits[0][rank - 1]
     raise AssertionError(f"unknown kind {task.kind}")
 
 
 def test_every_generated_answer_matches_an_independent_recomputation():
     tasks = generate(45, seed=3)
-    assert {t.kind for t in tasks} == {"add", "reverse", "next_term", "change", "median", "vowels", "chain", "order", "compose"}
+    assert {t.kind for t in tasks} == {"add", "reverse", "next_term", "change", "median", "vowels", "chain", "order",
+                                       "compose", "bigmul", "logic6", "date_math", "modexp", "compose5"}
     for t in tasks:
         assert independent_answer(t) == t.answer, t.question
 

@@ -8,9 +8,11 @@ proxy for "how hard is this prompt", but they are synthetic: say so when reporti
 
 from __future__ import annotations
 
+import itertools
 import random
 import re
 from dataclasses import dataclass
+from datetime import date, timedelta
 
 INSTRUCTION = "Reply with only the final answer on a single line in the form ANSWER: <answer>."
 WORDS = ["planet", "garden", "market", "window", "silver", "bridge", "forest", "rocket", "pencil", "button",
@@ -121,6 +123,8 @@ _STEPS = {
     "remove every vowel": lambda s: re.sub(r"[aeiouAEIOU]", "", s),
     "drop its first letter": lambda s: s[1:],
     "write it twice in a row": lambda s: s + s,
+    "sort its letters alphabetically": lambda s: "".join(sorted(s)),
+    "replace every letter e with x": lambda s: s.replace("e", "x").replace("E", "X"),
 }
 
 
@@ -134,10 +138,60 @@ def _compose(rng: random.Random):
     return f"Start with the word '{w}'. Apply these steps in order: {listed}. What is the final string?", result
 
 
+def _bigmul(rng: random.Random):
+    a, b = rng.randint(10_000, 99_999), rng.randint(1_000, 9_999)
+    return f"Compute {a} * {b}.", str(a * b)
+
+
+def _consistent(order: tuple[str, ...], clues: list[tuple[str, str]]) -> bool:
+    pos = {name: i for i, name in enumerate(order)}
+    return all(pos[a] < pos[b] for a, b in clues)  # earlier in `order` means taller
+
+
+def _logic6(rng: random.Random):
+    """Six people, clues between non-adjacent pairs too; clues are added until exactly one order fits."""
+    people = rng.sample(NAMES, 6)  # people[0] is tallest
+    pairs = list(itertools.combinations(range(6), 2))
+    rng.shuffle(pairs)
+    clues: list[tuple[str, str]] = []
+    for i, j in pairs:
+        clues.append((people[i], people[j]))
+        solutions = sum(_consistent(p, clues) for p in itertools.permutations(people))
+        if solutions == 1:
+            break
+    text = " ".join(f"{a} is taller than {b}." for a, b in clues)
+    k = rng.choice([2, 3, 4, 5])
+    ordinal = {2: "second", 3: "third", 4: "fourth", 5: "fifth"}[k]
+    return f"Six friends differ in height, and no two are equally tall. Clues: {text} Who is the {ordinal} tallest?", people[k - 1]
+
+
+def _date_math(rng: random.Random):
+    start = date(2020, 1, 1) + timedelta(days=rng.randint(0, 2500))
+    n = rng.randint(200, 900)
+    target = start + timedelta(days=n)
+    return (f"What day of the week is it {n} days after {start.isoformat()}? "
+            f"Answer with the weekday name in English."), target.strftime("%A")
+
+
+def _modexp(rng: random.Random):
+    base, exp, mod = rng.randint(3, 19), rng.randint(40, 200), rng.choice([97, 101, 211, 257, 1009])
+    return f"What is {base}^{exp} mod {mod}?", str(pow(base, exp, mod))
+
+
+def _compose5(rng: random.Random):
+    w = rng.choice(WORDS)
+    chosen = rng.sample(list(_STEPS), 5)
+    result = w
+    for step in chosen:
+        result = _STEPS[step](result)
+    listed = ", then ".join(chosen)
+    return f"Start with the word '{w}'. Apply these steps in order: {listed}. What is the final string?", result
+
+
 GENERATORS = {
     "easy": [_add, _reverse, _next_term],
-    "medium": [_change, _median, _vowels],
-    "hard": [_chain, _order, _compose],
+    "medium": [_change, _median, _vowels, _chain, _order, _compose],
+    "hard": [_bigmul, _logic6, _date_math, _modexp, _compose5],
 }
 
 
