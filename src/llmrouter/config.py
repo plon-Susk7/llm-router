@@ -50,6 +50,11 @@ class ModelSpec:
     price_out: float  # USD per million output tokens (list price)
     enabled: bool = True
 
+    @property
+    def blended_price(self) -> float:
+        """USD per million tokens at a 3:1 input:output mix, used only to order models by cost."""
+        return (3 * self.price_in + self.price_out) / 4
+
     def cost(self, prompt_tokens: int, completion_tokens: int) -> float:
         return (prompt_tokens * self.price_in + completion_tokens * self.price_out) / 1_000_000
 
