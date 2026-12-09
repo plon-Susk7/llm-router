@@ -1,13 +1,19 @@
-# Live benchmark configuration for free accounts: Groq and Gemini only.
-# OpenRouter's free models are left out on purpose: their daily cap (about 50 requests) is smaller
-# than a routing benchmark needs, and a silent fallback to another model would confuse the results.
-# One attempt per request, so a failure is recorded as an upstream error instead of being re-routed.
+# Live benchmark configuration for free accounts: Groq, Gemini and one small OpenRouter model.
+# - One attempt per request, so a failure is recorded as an upstream error instead of being re-routed.
+# - OpenRouter's free models were capped at about 50 requests a day when this was checked, so only the
+#   single weakest model is included: it is the cheap tier the router has to decide whether to trust.
+# - gemini-flash-latest is left out: on 2026-12-09 it returned timeouts, "high demand" and quota
+#   errors for all 15 benchmark requests (an upstream capacity problem, not an adapter bug).
 # Prices are placeholders until you set real list prices and prices_verified: true.
 
 prices_verified: false
 log_db: ":memory:"
 
 providers:
+  openrouter:
+    type: openai_compat
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
   groq:
     type: openai_compat
     base_url: https://api.groq.com/openai/v1
@@ -18,9 +24,9 @@ providers:
     api_key_env: GEMINI_API_KEY
 
 models:
+  - {id: openrouter/lfm-small, provider: openrouter, name: "liquid/lfm-3-1.7b:free", strength: 0.15, context_window: 32000, price_in: 0.02, price_out: 0.04}
   - {id: gemini/flash-lite, provider: gemini, name: gemini-flash-lite-latest, strength: 0.45, context_window: 1000000, price_in: 0.10, price_out: 0.40}
   - {id: groq/gpt-oss-20b,  provider: groq,   name: openai/gpt-oss-20b,       strength: 0.55, context_window: 131072,  price_in: 0.10, price_out: 0.50}
-  - {id: gemini/flash,      provider: gemini, name: gemini-flash-latest,      strength: 0.75, context_window: 1000000, price_in: 0.30, price_out: 2.50}
   - {id: groq/gpt-oss-120b, provider: groq,   name: openai/gpt-oss-120b,      strength: 0.80, context_window: 131072,  price_in: 0.15, price_out: 0.60}
 
 memory: {db_path: ":memory:", max_prompt_tokens: 6000}
