@@ -1,4 +1,4 @@
-# Live results log
+﻿# Live results log
 
 Real runs against real free-tier models, with everything that limits what they show. Newest first.
 Raw output stays local (`bench/results/` is git-ignored); the commands to reproduce are below.
@@ -7,7 +7,7 @@ Raw output stays local (`bench/results/` is git-ignored); the commands to reprod
 
 **Setup.** `bench/live_free_config.yaml`, 30 generated tasks (10 per level), split 15 train and 15 test,
 seed 0, `--max-tokens 512`, one attempt per request. Four models:
-`openrouter/lfm-small` (liquid/lfm-3-1.7b:free), `gemini/flash-lite` (gemini-flash-latest-lite alias),
+`openrouter/lfm-small` (liquid/lfm-3-1.7b:free), `gemini/flash-lite` (gemini-flash-lite-latest alias),
 `groq/gpt-oss-20b`, `groq/gpt-oss-120b`.
 
 ```powershell
