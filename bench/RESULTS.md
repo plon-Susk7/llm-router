@@ -3,6 +3,62 @@
 Real runs against real free-tier models, with everything that limits what they show. Newest first.
 Raw output stays local (`bench/results/` is git-ignored); the commands to reproduce are below.
 
+## 2026-12-09: second live routing run (harder tasks, 30 test tasks)
+
+**Setup.** `bench/live_free_config.yaml` at commit "Harder benchmark tasks", 60 generated tasks (20 per
+level; hard level = 6-person logic puzzles, 5-digit multiplication, date arithmetic, modular powers,
+5-step string transforms), 30 train and 30 test, seed 0, `--max-tokens 512`, one attempt per request.
+Models: `gemini/flash-lite`, `groq/qwen-27b` (qwen3.8-27b), `groq/gpt-oss-20b`, `groq/gpt-oss-120b`.
+
+```powershell
+python -m bench.run_routing --config bench/live_free_config.yaml --n-per-level 20 --per-model --max-requests 220 --min-interval 5 --max-tokens 512
+```
+
+**Each model alone on the 30 test tasks**
+
+| model | easy | medium | hard | answered | correct of answered | cost per 1k (placeholder) |
+| --- | --- | --- | --- | --- | --- | --- |
+| gemini/flash-lite | 9/10 | 9/10 | 4/10 | 30 | 22 (0.73) | 0.0458 |
+| groq/qwen-27b | 8/10 | 8/10 | 4/10 | 24 | 20 (0.83) | 0.0596 |
+| groq/gpt-oss-20b | 9/10 | 10/10 | 1/10 | 30 | 20 (0.67) | 0.1419 |
+| groq/gpt-oss-120b | 9/10 | 10/10 | 6/10 | 30 | 25 (0.83) | 0.1428 |
+
+**Routers** (accuracy over answered tasks, 95% intervals about 0.55 to 0.93)
+
+| setting | correct | cost per 1k (placeholder) | model mix |
+| --- | --- | --- | --- |
+| always gpt-oss-120b | 25/30 | 0.1428 | 120b 30 |
+| always flash-lite | 22/30 | 0.0458 | flash-lite 30 |
+| heuristic, best setting (bias +0.3) | 23/30 | 0.1360 | 120b 4, 20b 26 |
+| learned, bias -0.2 | 25/30 | 0.0661 | flash-lite 23, 120b 4, 20b 3 |
+| learned, bias +0.0 | 23/30 | 0.0812 | flash-lite 17, 120b 7, 20b 6 |
+| oracle (cheapest correct model per task) | 30/30 | 0.0838 | n/a |
+
+**What this run supports**
+
+- The hard level now separates the models, which the first run could not do.
+- The heuristic router did **not** beat the simple baselines at any bias.
+- The learned router at its lowest bias matched always-120b on correct answers (25/30) at about half
+  the placeholder cost, and the oracle shows headroom (every task is solved by some model at 59% lower
+  cost than always-120b). That is a lead worth testing, **not a result**: it is one setting picked
+  after seeing 30 test tasks, among 12, and every interval overlaps.
+- `qwen-27b` alone matched always-120b accuracy at 42% of the cost on the tasks it answered, so
+  "always use the best cheap model" is a strong competitor that any router must beat, and a router is
+  only worth its complexity if it does.
+
+**Problems with this run that must be fixed before quoting anything**
+
+- **Token cap.** `--max-tokens 512` truncated reasoning: 9 of 10 hard answers from `gpt-oss-20b` and 4 of 10
+  from `gpt-oss-120b` stopped at exactly the cap. Their hard-level scores measure the cap as much as the
+  model. Rerun the hard level with a larger cap (2048 or more).
+- **Upstream errors.** 6 of 30 `qwen-27b` requests hit Groq's per-organisation rate limit, and 4 others
+  hit Gemini timeouts or "high demand" errors. They are excluded from accuracy, which can bias a model's
+  score, and they make per-model sample sizes unequal.
+- **Sample size.** 30 test tasks and 15 per hard-level task kind is too few: gaps under about 0.18 are noise.
+- **Prices are placeholders**, and the cost of reasoning models depends on hidden reasoning tokens.
+- **Selection on the test set.** The settings table above was read after seeing results. Decide the
+  comparison and the settings before the next run, and keep a test split that was never looked at.
+
 ## 2026-12-09: first live routing run (small, exploratory)
 
 **Setup.** `bench/live_free_config.yaml`, 30 generated tasks (10 per level), split 15 train and 15 test,
