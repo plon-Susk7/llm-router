@@ -58,6 +58,10 @@ class CircuitBreaker:
             return True
         return False
 
+    def release(self) -> None:
+        """Give back a half-open probe slot when the probe ended without a verdict (cancelled)."""
+        self._probing = False
+
     def record_success(self) -> None:
         self._failures = 0
         self._opened_at = None
@@ -93,6 +97,10 @@ class BreakerBoard:
         if provider.state == "open" or model.state == "open":
             return False
         return provider.allow() and model.allow()
+
+    def release(self, spec: ModelSpec) -> None:
+        self._get(self._providers, spec.provider).release()
+        self._get(self._models, spec.id).release()
 
     def record_success(self, spec: ModelSpec) -> None:
         self._get(self._providers, spec.provider).record_success()
@@ -142,10 +150,20 @@ class FailoverExecutor:
             raise NoCandidatesError("no candidate model has an available provider")
         return usable
 
-    def _ordered(self, candidates: list[ModelSpec], ignore_breakers: bool):
+    def _ordered(self, candidates: list[ModelSpec]):
+        """Healthy candidates in order, then open-circuit ones as a last resort.
+
+        An open circuit means "probably down", so it is deprioritised, not forbidden: trying a
+        provider that may have recovered beats failing a request while attempts remain. The
+        breaker is consulted lazily, so a candidate we never reach never uses up a probe slot.
+        """
+        skipped: list[ModelSpec] = []
         for spec in candidates:
-            if ignore_breakers or self.breakers.allow(spec):
+            if self.breakers.allow(spec):
                 yield spec
+            else:
+                skipped.append(spec)
+        yield from skipped
 
     # ----- non-streaming -----
 
@@ -160,32 +178,32 @@ class FailoverExecutor:
         usable = self._usable(candidates)
         attempts: list[AttemptRecord] = []
         limit = self.config.failover.max_attempts
-        for ignore in (False, True):  # second pass only if every breaker was open
-            for spec in self._ordered(usable, ignore):
-                if len(attempts) >= limit:
-                    break
-                messages = build(spec)
-                t0 = self._clock()
-                try:
-                    completion = await self.providers[spec.provider].complete(
-                        spec.name, messages, max_tokens=max_tokens, temperature=temperature
-                    )
-                except ProviderError as exc:
-                    self.breakers.record_failure(spec, exc.kind)
-                    attempts.append(
-                        AttemptRecord(spec.id, False, exc.kind.value, exc.message, False, (self._clock() - t0) * 1000)
-                    )
-                    if not exc.failoverable:
-                        raise
-                    continue
-                self.breakers.record_success(spec)
-                attempts.append(AttemptRecord(spec.id, True, latency_ms=(self._clock() - t0) * 1000))
-                completion.model_id = spec.id
-                if completion.usage.total_tokens == 0:
-                    completion.usage = Usage(estimate_messages_tokens(messages), estimate_tokens(completion.text))
-                return ExecResult(completion, spec, attempts)
-            if attempts:
+        for spec in self._ordered(usable):
+            if len(attempts) >= limit:
                 break
+            messages = build(spec)
+            t0 = self._clock()
+            try:
+                completion = await self.providers[spec.provider].complete(
+                    spec.name, messages, max_tokens=max_tokens, temperature=temperature
+                )
+            except ProviderError as exc:
+                self.breakers.record_failure(spec, exc.kind)
+                attempts.append(
+                    AttemptRecord(spec.id, False, exc.kind.value, exc.message, False, (self._clock() - t0) * 1000)
+                )
+                if not exc.failoverable:
+                    raise
+                continue
+            except BaseException:
+                self.breakers.release(spec)  # cancelled: no verdict, so do not strand a probe slot
+                raise
+            self.breakers.record_success(spec)
+            attempts.append(AttemptRecord(spec.id, True, latency_ms=(self._clock() - t0) * 1000))
+            completion.model_id = spec.id
+            if completion.usage.total_tokens == 0:
+                completion.usage = Usage(estimate_messages_tokens(messages), estimate_tokens(completion.text))
+            return ExecResult(completion, spec, attempts)
         raise AllProvidersFailed(_summarize(attempts), attempts)
 
     # ----- streaming -----
@@ -224,59 +242,57 @@ class StreamRun:
         limit = ex.config.failover.max_attempts
         midstream_policy = ex.config.failover.midstream
         started = ex._clock()
-        for ignore in (False, True):
-            for spec in ex._ordered(self.candidates, ignore):
-                if len(self.attempts) >= limit:
-                    break
-                messages = self.build(spec)
-                resuming = bool(self.text)
-                if resuming:
-                    messages = messages + [Message("assistant", self.text), Message("user", CONTINUE_PROMPT)]
-                t0 = ex._clock()
-                got_here = ""
-                usage: Optional[Usage] = None
-                finish: Optional[str] = None
-                try:
-                    async for event in ex.providers[spec.provider].stream(
-                        spec.name, messages, max_tokens=self.max_tokens, temperature=self.temperature
-                    ):
-                        if event.delta:
-                            if not self.text:
-                                self.ttft_ms = (ex._clock() - started) * 1000
-                            got_here += event.delta
-                            self.text += event.delta
-                        if event.usage:
-                            usage = event.usage
-                        if event.finish_reason:
-                            finish = event.finish_reason
-                        yield event
-                except ProviderError as exc:
-                    ex.breakers.record_failure(spec, exc.kind)
-                    delivered = bool(self.text)
-                    self.attempts.append(
-                        AttemptRecord(
-                            spec.id, False, exc.kind.value, exc.message, delivered, (ex._clock() - t0) * 1000
-                        )
-                    )
-                    if delivered:
-                        self.wasted_prompt_tokens += estimate_messages_tokens(messages)
-                    if not exc.failoverable or (delivered and midstream_policy == "error"):
-                        raise
-                    if delivered:
-                        self.seams += 1
-                    continue
-                ex.breakers.record_success(spec)
-                self.attempts.append(AttemptRecord(spec.id, True, latency_ms=(ex._clock() - t0) * 1000))
-                self.model = spec
-                self.finish_reason = finish or "stop"
-                self.usage = usage if usage and usage.total_tokens else Usage(
-                    estimate_messages_tokens(messages), estimate_tokens(got_here)
-                )
-                if resuming:
-                    self.seams = max(self.seams, 1)
-                return
-            if self.attempts:
+        for spec in ex._ordered(self.candidates):
+            if len(self.attempts) >= limit:
                 break
+            messages = self.build(spec)
+            resuming = bool(self.text)
+            if resuming:
+                messages = messages + [Message("assistant", self.text), Message("user", CONTINUE_PROMPT)]
+            t0 = ex._clock()
+            got_here = ""
+            usage: Optional[Usage] = None
+            finish: Optional[str] = None
+            try:
+                async for event in ex.providers[spec.provider].stream(
+                    spec.name, messages, max_tokens=self.max_tokens, temperature=self.temperature
+                ):
+                    if event.delta:
+                        if not self.text:
+                            self.ttft_ms = (ex._clock() - started) * 1000
+                        got_here += event.delta
+                        self.text += event.delta
+                    if event.usage:
+                        usage = event.usage
+                    if event.finish_reason:
+                        finish = event.finish_reason
+                    yield event
+            except ProviderError as exc:
+                ex.breakers.record_failure(spec, exc.kind)
+                delivered = bool(self.text)
+                self.attempts.append(
+                    AttemptRecord(spec.id, False, exc.kind.value, exc.message, delivered, (ex._clock() - t0) * 1000)
+                )
+                if delivered:
+                    self.wasted_prompt_tokens += estimate_messages_tokens(messages)
+                if not exc.failoverable or (delivered and midstream_policy == "error"):
+                    raise
+                if delivered:
+                    self.seams += 1
+                continue
+            except BaseException:
+                ex.breakers.release(spec)  # client went away or the task was cancelled: no verdict
+                raise
+            ex.breakers.record_success(spec)
+            self.attempts.append(AttemptRecord(spec.id, True, latency_ms=(ex._clock() - t0) * 1000))
+            self.model = spec
+            self.finish_reason = finish or "stop"
+            self.usage = usage if usage and usage.total_tokens else Usage(
+                estimate_messages_tokens(messages), estimate_tokens(got_here)
+            )
+            if resuming:
+                self.seams = max(self.seams, 1)
+            return
         raise AllProvidersFailed(_summarize(self.attempts), self.attempts)
 
 

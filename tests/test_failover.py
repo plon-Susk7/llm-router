@@ -171,6 +171,31 @@ async def test_when_every_circuit_is_open_it_still_tries():
     assert res.completion.text == "mock reply"
 
 
+async def test_open_circuit_is_a_last_resort_not_a_ban():
+    cfg, providers = make(failover={"failure_threshold": 1, "cooldown_s": 60})
+    ex = FailoverExecutor(providers, cfg)
+    providers["p1"].down = providers["p2"].down = True
+    with pytest.raises(AllProvidersFailed):
+        await ex.complete(ids(cfg, "p2/c", "p1/a"), build)  # both circuits are now open
+    providers["p1"].down = False  # p1 recovers, but its circuit has not closed yet
+    res = await ex.complete(ids(cfg, "p2/c", "p1/a"), build)
+    assert res.model.id == "p1/a"  # tried after p2 failed, because attempts remained
+
+
+async def test_cancelled_stream_does_not_strand_the_half_open_probe():
+    cfg, providers = make()
+    clock = Clock()
+    board = BreakerBoard(threshold=1, cooldown_s=5, clock=clock)
+    ex = FailoverExecutor(providers, cfg, board)
+    spec = cfg.models["p1/a"]
+    board.record_failure(spec, ErrorKind.SERVER)
+    clock.t = 5  # half-open: exactly one probe may pass
+    gen = ex.stream([spec], build).events()
+    await gen.__anext__()  # the probe is in flight
+    await gen.aclose()  # the client disconnects before a verdict
+    assert board.allow(spec)  # the probe slot was given back
+
+
 async def test_missing_provider_raises_no_candidates():
     cfg, providers = make()
     ex = FailoverExecutor({}, cfg)

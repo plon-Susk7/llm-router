@@ -21,7 +21,7 @@ from .decisionlog import DecisionLog, RequestRecord
 from .errors import AllProvidersFailed, NoCandidatesError, ProviderError
 from .failover import FailoverExecutor, StreamRun
 from .memory import ContextBuilder, ExtractiveSummarizer, LLMSummarizer, SessionStore, Summarizer
-from .memory.builder import BuiltContext
+from .memory.builder import BuiltContext, refresh_summary
 from .providers import Provider, build_providers
 from .routing import LearnedDifficulty, Router, RoutingDecision, heuristic_difficulty
 from .types import AttemptRecord, ChatRequest, Completion, Message, StreamEvent, Usage
@@ -168,16 +168,7 @@ class Gateway:
             await self._refresh_summary(sid, context.recent_start)
 
     async def _refresh_summary(self, sid: str, upto: int) -> None:
-        """Fold turns that have fallen out of the verbatim window into the stored summary."""
-        stored = self.store.summary(sid)
-        done = stored.upto_idx if stored else 0
-        if upto <= done:
-            return
-        dropped = [m.to_message() for m in self.store.messages(sid)[done:upto]]
-        text = await self.summarizer.summarize(
-            stored.text if stored else "", dropped, self.config.memory.summary_max_tokens
-        )
-        self.store.set_summary(sid, upto, text)
+        await refresh_summary(self.store, self.summarizer, sid, upto, self.config.memory.summary_max_tokens)
 
     def _cost(self, model: ModelSpec, usage: Usage, wasted_prompt_tokens: int = 0) -> float:
         return model.cost(usage.prompt_tokens + wasted_prompt_tokens, usage.completion_tokens)

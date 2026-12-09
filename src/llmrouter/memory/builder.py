@@ -170,6 +170,17 @@ def _with_system(system_text: str, rest: list[Message]) -> list[Message]:
     return ([Message("system", system_text)] if system_text else []) + rest
 
 
+async def refresh_summary(store: SessionStore, summarizer, sid: str, upto: int, max_tokens: int) -> None:
+    """Fold turns that have fallen out of the verbatim window into the stored rolling summary."""
+    stored = store.summary(sid)
+    done = stored.upto_idx if stored else 0
+    if upto <= done:
+        return
+    dropped = [m.to_message() for m in store.messages(sid)[done:upto]]
+    text = await summarizer.summarize(stored.text if stored else "", dropped, max_tokens)
+    store.set_summary(sid, upto, text)
+
+
 # ----- baselines the benchmark compares against -----
 
 def build_full_history(store: SessionStore, sid: str) -> list[Message]:
