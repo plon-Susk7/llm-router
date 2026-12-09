@@ -10,3 +10,4 @@ bench/results/
 bench/cache/
 dist/
 build/
+config.yaml
