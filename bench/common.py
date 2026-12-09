@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from llmrouter.config import Config
+from llmrouter.errors import AllProvidersFailed, NoCandidatesError, ProviderError
 from llmrouter.gateway import Gateway
 from llmrouter.providers.base import Provider
 from llmrouter.routing import Router
@@ -128,7 +129,15 @@ async def evaluate(
     rows: list[dict] = []
     for t in tasks:
         req = ChatRequest([Message("user", t.prompt_text(sim))], model=model or "auto", max_tokens=max_tokens)
-        res = await gw.chat(req)
+        try:
+            res = await gw.chat(req)
+        except (AllProvidersFailed, ProviderError, NoCandidatesError) as exc:
+            # An upstream failure says nothing about the model's ability, so it is recorded as an
+            # error and left out of accuracy rather than being counted as a wrong answer.
+            rows.append({"strategy": label or strategy, "task": t.id, "level": t.level, "kind": t.kind,
+                         "model": "error", "correct": False, "error": str(exc)[:160], "cost_usd": 0.0,
+                         "prompt_tokens": 0, "completion_tokens": 0, "difficulty": 0.0, "failovers": 0})
+            continue
         rows.append({
             "strategy": label or strategy,
             "task": t.id,
@@ -136,6 +145,7 @@ async def evaluate(
             "kind": t.kind,
             "model": res.completion.model_id,
             "correct": bool(t.check(res.completion.text)),
+            "error": None,
             "cost_usd": res.cost_usd,
             "prompt_tokens": res.completion.usage.prompt_tokens,
             "completion_tokens": res.completion.usage.completion_tokens,
@@ -146,15 +156,18 @@ async def evaluate(
 
 
 def summarize(rows: list[dict]) -> dict:
-    n = len(rows)
-    correct = sum(r["correct"] for r in rows)
+    """Accuracy and cost over tasks that got an answer; tasks that hit an upstream error are counted apart."""
+    valid = [r for r in rows if not r.get("error")]
+    n = len(valid)
+    correct = sum(r["correct"] for r in valid)
     by_model: dict[str, int] = {}
-    for r in rows:
+    for r in valid:
         by_model[r["model"]] = by_model.get(r["model"], 0) + 1
     return {
         "n": n,
+        "errors": len(rows) - n,
         "correct": correct,
         "accuracy": correct / n if n else 0.0,
-        "cost_per_1k": 1000 * sum(r["cost_usd"] for r in rows) / n if n else 0.0,
+        "cost_per_1k": 1000 * sum(r["cost_usd"] for r in valid) / n if n else 0.0,
         "by_model": by_model,
     }

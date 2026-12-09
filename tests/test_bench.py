@@ -178,3 +178,22 @@ def test_memory_benchmark_builder_keeps_facts_that_truncation_loses(tmp_path):
     assert stats["memory"]["ok"] == stats["memory"]["n"]
     assert stats["truncated"]["ok"] < stats["truncated"]["n"] / 2
     assert stats["memory"]["all_tokens"] < stats["full history"]["all_tokens"] * 0.6
+
+
+async def test_upstream_errors_are_recorded_apart_from_wrong_answers():
+    from bench.common import evaluate, summarize
+    from llmrouter.config import load_config
+    from llmrouter.providers import build_providers
+
+    from dataclasses import replace
+
+    cfg = load_config("bench/sim_config.yaml")
+    cfg = replace(cfg, failover=replace(cfg.failover, max_attempts=1))  # one try each, as in the live config
+    providers = build_providers(cfg)
+    providers["sim"].fail_next(3)  # the first three calls hit an upstream failure
+    tasks = generate(5, seed=0)[:8]
+    rows = await evaluate(cfg, providers, tasks, strategy="cheapest", sim=True)
+    s = summarize(rows)
+    assert s["errors"] == 3 and s["n"] == 5
+    assert all(r["correct"] is False and r["error"] for r in rows[:3])
+    assert s["n"] + s["errors"] == len(tasks)

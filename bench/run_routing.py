@@ -46,7 +46,7 @@ def heuristic_fn(text: str, n: int) -> float:
 def fmt_row(label: str, s: dict) -> list:
     lo, hi = wilson(s["correct"], s["n"])
     mix = ", ".join(f"{m.split('/')[-1]} {c}" for m, c in sorted(s["by_model"].items()))
-    return [label, f"{s['accuracy']:.3f} ({lo:.2f}-{hi:.2f})", f"{s['cost_per_1k']:.4f}", mix]
+    return [label, f"{s['accuracy']:.3f} ({lo:.2f}-{hi:.2f})", s["n"], s["errors"], f"{s['cost_per_1k']:.4f}", mix]
 
 
 async def run(args: argparse.Namespace) -> int:
@@ -120,7 +120,7 @@ async def run(args: argparse.Namespace) -> int:
     if partial:
         lines += ["> **PARTIAL RUN**: stopped at the live request cap; later rows are missing.", ""]
     rows = [fmt_row(l, s) for l, s, _ in summaries]
-    lines += [md_table(["strategy", "accuracy (95% CI)", "list-price cost per 1k tasks (USD)", "model mix"], rows), ""]
+    lines += [md_table(["strategy", "accuracy (95% CI)", "answered", "upstream errors", "list-price cost per 1k tasks (USD)", "model mix"], rows), ""]
 
     if "strongest" in base:
         top = base["strongest"]
